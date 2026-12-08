@@ -24,6 +24,12 @@ Pay attention that we use pnpm v11 along with Node.js 22.
    pnpm test && pnpm test:type
    ```
 
+   To run a single test file while you work, pass its path, and use `pnpm test:web` to run only the browser (jsdom) tests:
+
+   ```shellscript
+   pnpm test src/__tests__/useForm.test.tsx
+   ```
+
 5. Try to write some unit tests to cover as much of your code as possible.
 
 6. Ensure your code lints without errors.
