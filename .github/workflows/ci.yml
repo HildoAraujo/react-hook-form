@@ -1,5 +1,6 @@
 # Runs ESLint, Jest and Semgrep on every pull request. Each job writes its
-# results as JSON and uploads them as an artifact, even when the check fails.
+# results as SARIF or JUnit XML and uploads them, even when the check fails.
+# The bot reads every artifact named *-sarif or *-junit.
 name: CI
 
 on:
@@ -23,15 +24,22 @@ jobs:
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies
 
+      # Installed outside the project so the lockfile stays as it is.
+      - name: Install the SARIF formatter
+        run: npm install --no-save --prefix "$RUNNER_TEMP/sarif" @microsoft/eslint-formatter-sarif@3.1.0
+
       - name: Run ESLint
-        run: pnpm exec eslint . --format json --output-file eslint-results.json
+        run: >-
+          pnpm exec eslint .
+          --format "$RUNNER_TEMP/sarif/node_modules/@microsoft/eslint-formatter-sarif/sarif.js"
+          --output-file eslint.sarif
 
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: eslint-results
-          path: eslint-results.json
+          name: eslint-sarif
+          path: eslint.sarif
           if-no-files-found: error
 
   jest:
@@ -44,15 +52,26 @@ jobs:
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies
 
+      # Installed outside the project so the lockfile stays as it is.
+      - name: Install jest-junit
+        run: npm install --no-save --prefix "$RUNNER_TEMP/junit" jest-junit@16.0.0
+
       - name: Run Jest
-        run: pnpm test --ci --json --outputFile=jest-results.json
+        env:
+          JEST_JUNIT_OUTPUT_FILE: junit.xml
+          JEST_JUNIT_ADD_FILE_ATTRIBUTE: "true"
+          JEST_JUNIT_REPORT_TEST_SUITE_ERRORS: "true"
+        run: >-
+          pnpm test --ci
+          --reporters=default
+          --reporters="$RUNNER_TEMP/junit/node_modules/jest-junit"
 
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: jest-results
-          path: jest-results.json
+          name: jest-junit
+          path: junit.xml
           if-no-files-found: error
 
   semgrep:
@@ -75,12 +94,12 @@ jobs:
           --config p/secrets
           --metrics off
           --error
-          --json --output semgrep-results.json
+          --sarif --output semgrep.sarif
 
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: semgrep-results
-          path: semgrep-results.json
+          name: semgrep-sarif
+          path: semgrep.sarif
           if-no-files-found: error
