@@ -1,0 +1,105 @@
+# Runs ESLint, Jest and Semgrep on every pull request. Each job writes its
+# results as SARIF or JUnit XML and uploads them, even when the check fails.
+# The bot reads every artifact named *-sarif or *-junit.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  eslint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+
+      # Installed outside the project so the lockfile stays as it is.
+      - name: Install the SARIF formatter
+        run: npm install --no-save --prefix "$RUNNER_TEMP/sarif" @microsoft/eslint-formatter-sarif@3.1.0
+
+      - name: Run ESLint
+        run: >-
+          pnpm exec eslint .
+          --format "$RUNNER_TEMP/sarif/node_modules/@microsoft/eslint-formatter-sarif/sarif.js"
+          --output-file eslint.sarif
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: eslint-sarif
+          path: eslint.sarif
+          if-no-files-found: error
+
+  jest:
+    name: Jest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+
+      # Installed outside the project so the lockfile stays as it is.
+      - name: Install jest-junit
+        run: npm install --no-save --prefix "$RUNNER_TEMP/junit" jest-junit@16.0.0
+
+      - name: Run Jest
+        env:
+          JEST_JUNIT_OUTPUT_FILE: junit.xml
+          JEST_JUNIT_ADD_FILE_ATTRIBUTE: "true"
+          JEST_JUNIT_REPORT_TEST_SUITE_ERRORS: "true"
+        run: >-
+          pnpm test --ci
+          --reporters=default
+          --reporters="$RUNNER_TEMP/junit/node_modules/jest-junit"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: jest-junit
+          path: junit.xml
+          if-no-files-found: error
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    # Pinned so a new Semgrep release doesn't shift the pass/fail baseline.
+    container:
+      image: semgrep/semgrep:1.188.0
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      # --error makes the check fail when there is at least one finding.
+      - name: Run Semgrep
+        run: >-
+          semgrep scan
+          --config p/javascript
+          --config p/typescript
+          --config p/react
+          --config p/secrets
+          --metrics off
+          --error
+          --sarif --output semgrep.sarif
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: error
