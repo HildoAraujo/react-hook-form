@@ -19,6 +19,7 @@
     "react-hook-form": "file:..",
     "react-router-dom": "^6.28.1",
     "react-select": "^5.9.0",
+    "use-debounce": "^10.1.1",
     "yup": "^1.6.1"
   },
   "devDependencies": {
