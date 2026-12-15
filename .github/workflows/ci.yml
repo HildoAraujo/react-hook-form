@@ -1,0 +1,86 @@
+# Runs ESLint, Jest and Semgrep on every pull request. Each job writes its
+# results as JSON and uploads them as an artifact, even when the check fails.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  eslint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+
+      - name: Run ESLint
+        run: pnpm exec eslint . --format json --output-file eslint-results.json
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: eslint-results
+          path: eslint-results.json
+          if-no-files-found: error
+
+  jest:
+    name: Jest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+
+      - name: Run Jest
+        run: pnpm test --ci --json --outputFile=jest-results.json
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: jest-results
+          path: jest-results.json
+          if-no-files-found: error
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    # Pinned so a new Semgrep release doesn't shift the pass/fail baseline.
+    container:
+      image: semgrep/semgrep:1.188.0
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      # --error makes the check fail when there is at least one finding.
+      - name: Run Semgrep
+        run: >-
+          semgrep scan
+          --config p/javascript
+          --config p/typescript
+          --config p/react
+          --config p/secrets
+          --metrics off
+          --error
+          --json --output semgrep-results.json
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: semgrep-results
+          path: semgrep-results.json
+          if-no-files-found: error
